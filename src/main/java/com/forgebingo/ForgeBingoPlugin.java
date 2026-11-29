@@ -1703,6 +1703,13 @@ public class ForgeBingoPlugin extends Plugin
         return w != null && HOUSE_REGIONS.contains(w.getRegionID());
     }
 
+    /** A bank, deposit box, group storage or seed vault window is open. */
+    private boolean bankOpen()
+    {
+        return widgetShowing(net.runelite.api.gameval.InterfaceID.BANKMAIN, net.runelite.api.gameval.InterfaceID.BANK_DEPOSITBOX,
+            net.runelite.api.gameval.InterfaceID.SHARED_BANK, net.runelite.api.gameval.InterfaceID.SEED_VAULT);
+    }
+
     private boolean grandExchangeOpen()
     {
         return widgetShowing(GE_OFFERS_GROUP, GE_COLLECT_GROUP);
@@ -1920,6 +1927,9 @@ public class ForgeBingoPlugin extends Plugin
         // offer does not always report a change when it is collected, so the open window itself is the signal
         if (grandExchangeOpen()) activityWatcher.onGrandExchange(tick);
         if (reclaimingAfterDeath(tick)) activityWatcher.onReclaim(tick);
+        // nothing is earned with a bank open: gear taken out of it is the player's own (owner, 2026-11-28: Oathplate
+        // and an Inferno cape taken out of the bank were reported as rewards; the bank's item list alone missed them)
+        if (bankOpen()) activityWatcher.onReclaim(tick);
         // nothing is earned inside a player's house: gear taken out of its costume room and cape rack is the
         // player's own (those are not item containers, so nothing else tells it apart from a reward)
         List<ActivityWatcher.Drop> drops = activityWatcher.flush(tick, inPvp() || inHouse(), System.currentTimeMillis());
