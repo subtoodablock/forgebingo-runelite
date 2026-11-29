@@ -75,13 +75,52 @@ public class ProofPolicyTest
     }
 
     @Test
-    public void finishedTilesStillCount()
+    public void finishedTilesAndTasksGetNoPicture()
     {
-        // drops keep counting (with proof) until the bingo is over
+        // owner, 2026-11-29: no screenshots for what is no longer needed
         ApiModels.Tile done = tile(itemTask(11286));
         done.completed = true;
         done.tasks.get(0).completed = true;
-        assertTrue(ProofPolicy.couldCount(event(GameEvent.NPC, 11286), board(done), 1));
+        assertFalse(ProofPolicy.couldCount(event(GameEvent.NPC, 11286), board(done), 1));
+        // a finished task on an unfinished tile: its drops are not needed, the other task's are
+        ApiModels.Task got = itemTask(11286);
+        got.completed = true;
+        ApiModels.BoardResponse b = board(tile(got, itemTask(22006)));
+        assertFalse(ProofPolicy.couldCount(event(GameEvent.NPC, 11286), b, 1));
+        assertTrue(ProofPolicy.couldCount(event(GameEvent.NPC, 22006), b, 1));
+        // the same item still needed by another unfinished task gets its picture
+        assertTrue(ProofPolicy.couldCount(event(GameEvent.NPC, 11286), board(tile(got), tile(itemTask(11286))), 1));
+    }
+
+    @Test
+    public void otherOptionsOfADoneOrTaskGetNoPicture()
+    {
+        ApiModels.Task a = itemTask(100);
+        ApiModels.Task b = itemTask(200);
+        ApiModels.Task other = itemTask(300);
+        a.group = 1;
+        b.group = 1;
+        a.completed = true;
+        ApiModels.BoardResponse board = board(tile(a, b, other));
+        assertFalse(ProofPolicy.couldCount(event(GameEvent.NPC, 200), board, 1));
+        assertTrue(ProofPolicy.couldCount(event(GameEvent.NPC, 300), board, 1));
+    }
+
+    @Test
+    public void oneOfEachPiecesAlreadyGotGetNoPicture()
+    {
+        // "Sarachnis uniques + pet": the egg sac is in, the cudgel and the pet are still needed
+        ApiModels.Task k = itemTask(23528, 23517, 23495);
+        k.eachItem = true;
+        k.requiredQty = 3;
+        k.itemProgress = new java.util.HashMap<>();
+        ApiModels.SlotProgress got = new ApiModels.SlotProgress();
+        got.approved = 1;
+        k.itemProgress.put("i23517", got);
+        ApiModels.BoardResponse b = board(tile(k));
+        assertFalse(ProofPolicy.couldCount(event(GameEvent.NPC, 23517), b, 1));
+        assertTrue(ProofPolicy.couldCount(event(GameEvent.NPC, 23528), b, 1));
+        assertTrue(ProofPolicy.couldCount(event(GameEvent.NPC, 23495), b, 1));
     }
 
     @Test
@@ -134,6 +173,24 @@ public class ProofPolicyTest
         // without a secret tile on the board they go by the tasks like anything else
         ApiModels.BoardResponse open = board(tile(itemTask(11286)));
         assertFalse(ProofPolicy.couldCount(event(GameEvent.KC), open, 1));
+        // a finished secret tile asks for nothing more
+        secret.completed = true;
+        assertFalse(ProofPolicy.couldCount(event(GameEvent.KC), b, 1));
+    }
+
+    @Test
+    public void newerServersSayWhichKindsSecretTilesWant()
+    {
+        ApiModels.Tile secret = new ApiModels.Tile();
+        secret.title = "?";
+        secret.secret = true;
+        ApiModels.BoardResponse b = board(secret);
+        // the secret tiles ask for drops only: kill counts get no picture any more
+        b.hiddenSourceTypes = new ArrayList<>(Arrays.asList(GameEvent.NPC));
+        assertFalse(ProofPolicy.couldCount(event(GameEvent.KC), b, 1));
+        assertFalse(ProofPolicy.couldCount(event(GameEvent.PET, 12921), b, 1));
+        b.hiddenSourceTypes = new ArrayList<>(Arrays.asList(GameEvent.NPC, GameEvent.KC));
+        assertTrue(ProofPolicy.couldCount(event(GameEvent.KC), b, 1));
     }
 
     @Test

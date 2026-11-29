@@ -231,6 +231,9 @@ public final class ApiModels
         public List<Tile> tiles;
         /** item ids that tasks on hidden secret tiles ask for (no names): pickpocket loot for them still counts */
         public List<Integer> hiddenItemIds;
+        /** event kinds ("kc", "pet", "clue", ...) that unfinished hidden secret tiles ask for, no names; null from
+         *  servers before 2026-11-29 */
+        public List<String> hiddenSourceTypes;
         public String updatedAt;
 
         public int size()

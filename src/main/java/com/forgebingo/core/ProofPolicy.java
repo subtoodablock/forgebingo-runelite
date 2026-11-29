@@ -1,5 +1,6 @@
 package com.forgebingo.core;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -34,17 +35,23 @@ public final class ProofPolicy
         // count for another one, so every event gets its picture; it is only sent when the server says it counted.
         // Finished bingos do not count: only boards that are live right now.
         if (liveBoards > 1) return true;
-        // finished tiles count too: drops keep counting (with proof) until the bingo is over (owner, 2026-11-11)
+        // Only what is still needed gets a picture (owner, 2026-11-29): not a finished tile, not a finished task, not
+        // the other options of an "any one of these" task once one is done, and not a "one of each" piece already got.
         for (ApiModels.Tile t : b.tiles)
         {
-            if (t == null || t.tasks == null) continue;
+            if (t == null || t.tasks == null || t.completed) continue;
             for (ApiModels.Task k : t.tasks)
             {
-                if (k == null) continue;
+                if (k == null || k.completed || groupDone(t, k)) continue;
                 if (k.itemIds != null && !k.itemIds.isEmpty())
                 {
                     if (ev.items == null) continue;
-                    for (GameEvent.Item it : ev.items) if (k.itemIds.contains(it.itemId)) return true;
+                    List<ItemSlots.Slot> slots = ItemSlots.of(k);
+                    for (GameEvent.Item it : ev.items)
+                    {
+                        if (!k.itemIds.contains(it.itemId)) continue;
+                        if (slots.isEmpty() || stillNeeded(slots, it.itemId)) return true;
+                    }
                 }
                 else if (k.sourceType != null && k.sourceType.equals(ev.sourceType))
                 {
@@ -52,17 +59,35 @@ public final class ProofPolicy
                 }
             }
         }
-        // secret tiles hide their tasks: their items come as hiddenItemIds
+        // secret tiles hide their tasks: their items come as hiddenItemIds (servers from 2026-11-29 leave out the
+        // secret tiles this team has finished)
         if (b.hiddenItemIds != null && ev.items != null)
         {
             for (GameEvent.Item it : ev.items) if (b.hiddenItemIds.contains(it.itemId)) return true;
         }
-        // a secret tile may ask for a kill count, any pet or any clue (no item ids to go on): with one on the board,
-        // those events always get their picture; it is only sent when the server says the event counted (2026-11-22)
+        // a secret tile may ask for a kill count, any pet or any clue (no item ids to go on). Servers from 2026-11-29
+        // say which kinds the unfinished secret tiles ask for; older ones do not, so then any unfinished secret tile
+        // gets those events their picture. It is only sent when the server says the event counted (2026-11-22).
         if (GameEvent.KC.equals(ev.sourceType) || GameEvent.PET.equals(ev.sourceType) || GameEvent.CLUE.equals(ev.sourceType))
         {
-            for (ApiModels.Tile t : b.tiles) if (t != null && TileInfo.isSecret(t)) return true;
+            if (b.hiddenSourceTypes != null) return b.hiddenSourceTypes.contains(ev.sourceType);
+            for (ApiModels.Tile t : b.tiles) if (t != null && !t.completed && TileInfo.isSecret(t)) return true;
         }
+        return false;
+    }
+
+    /** another option of the same "any one of these" task is already done */
+    private static boolean groupDone(ApiModels.Tile t, ApiModels.Task k)
+    {
+        if (k.group == null) return false;
+        for (ApiModels.Task o : t.tasks) if (o != null && o != k && k.group.equals(o.group) && o.completed) return true;
+        return false;
+    }
+
+    /** a "one of each" piece this item belongs to is not got yet */
+    private static boolean stillNeeded(List<ItemSlots.Slot> slots, int itemId)
+    {
+        for (ItemSlots.Slot s : slots) if (s.itemIds.contains(itemId) && !s.done()) return true;
         return false;
     }
 

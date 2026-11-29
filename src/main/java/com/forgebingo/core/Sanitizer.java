@@ -146,6 +146,11 @@ public final class Sanitizer
         b.tiles.removeIf(t -> t == null);
         b.hiddenItemIds = cap(b.hiddenItemIds, 500);
         b.hiddenItemIds.removeIf(i -> i == null || i < 0);
+        if (b.hiddenSourceTypes != null)
+        {
+            b.hiddenSourceTypes = cap(b.hiddenSourceTypes, 20);
+            b.hiddenSourceTypes.removeIf(s -> s == null || s.length() > 32);
+        }
         for (ApiModels.Tile t : b.tiles)
         {
             t.title = str(t.title);
