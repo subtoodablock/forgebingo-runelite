@@ -8,8 +8,8 @@ import java.util.Locale;
  */
 public final class ProofPolicy
 {
-    /** one picture of a drop or kill: a tick on, so the loot is drawn on the ground before it can be picked up */
-    public static final long[] SINGLE_SHOT_DELAYS_MS = {600};
+    /** one picture of a drop or kill: three game ticks on, so the loot is drawn on the ground (owner, 2026-11-29) */
+    public static final long[] SINGLE_SHOT_DELAYS_MS = {1800};
     /** one picture of the clue reward window, once it has drawn */
     public static final long[] CLUE_SHOT_DELAYS_MS = {600};
     /** A reward chest's loot window: one picture, one game tick after it opens (owner, 2026-11-28: one is enough) */

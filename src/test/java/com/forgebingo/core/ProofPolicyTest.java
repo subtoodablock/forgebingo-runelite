@@ -139,8 +139,8 @@ public class ProofPolicyTest
     @Test
     public void onePictureForDropsKillsAndCluesTwoForRewardChests()
     {
-        assertArrayEquals(new long[] {600}, ProofPolicy.shotDelays(GameEvent.NPC, "Vorkath", false));
-        assertArrayEquals(new long[] {600}, ProofPolicy.shotDelays(GameEvent.KC, "Chambers of Xeric", false));
+        assertArrayEquals(new long[] {1800}, ProofPolicy.shotDelays(GameEvent.NPC, "Vorkath", false));
+        assertArrayEquals(new long[] {1800}, ProofPolicy.shotDelays(GameEvent.KC, "Chambers of Xeric", false));
         assertArrayEquals(new long[] {600}, ProofPolicy.shotDelays(GameEvent.CLUE, "hard", false));
         // a clue's reward window is never treated as a chest, even when asked that way
         assertEquals(1, ProofPolicy.shotDelays(GameEvent.CLUE, "hard", true).length);
