@@ -103,7 +103,7 @@ import okhttp3.OkHttpClient;
 @Slf4j
 public class ForgeBingoPlugin extends Plugin
 {
-    static final String VERSION = "2.1.5";
+    static final String VERSION = "2.1.6";
     private static final long BOARD_POLL_SECONDS = 8;
     /** spot animation id of the level-up fireworks (the one the game plays at 99) */
     private static final int LEVEL_UP_FIREWORKS = 199;
@@ -1231,7 +1231,18 @@ public class ForgeBingoPlugin extends Plugin
         {
             buyBackUntilTick = client.getTickCount() + BUY_BACK_TICKS;
         }
+        // a STASH unit hands the player's own clue gear back: nothing that reaches the backpack next is a reward
+        // (owner, 2026-12-01: Blue moon gear and a Sunfire fanatic piece taken out of one counted as rewards)
+        net.runelite.api.MenuAction action = e.getMenuAction();
+        if ((action != null && action.name().startsWith("GAME_OBJECT") && com.forgebingo.core.StashGuard.isStashObject(e.getId()))
+            || (target != null && com.forgebingo.core.StashGuard.namesStash(net.runelite.client.util.Text.removeTags(target))))
+        {
+            stashUntilTick = Math.max(stashUntilTick, client.getTickCount() + com.forgebingo.core.StashGuard.CLICK_TICKS);
+        }
     }
+
+    /** until this tick the player is at a STASH unit: what reaches the backpack is their own gear */
+    private int stashUntilTick = Integer.MIN_VALUE / 2;
 
     /** how long after talking to Perdu nothing counts (his dialogue can be left open a while): about two minutes */
     private static final int BUY_BACK_TICKS = 200;
@@ -1441,6 +1452,11 @@ public class ForgeBingoPlugin extends Plugin
         int tick = client.getTickCount();
         // "Accepted trade." is written by the game when a player trade goes through: what arrives now was traded
         if (type.equals("TRADE")) activityWatcher.onTrade(tick);
+        // the game's own line about a STASH unit (items put in or taken out)
+        if ((type.equals("GAMEMESSAGE") || type.equals("SPAM") || type.equals("MESBOX")) && com.forgebingo.core.StashGuard.namesStash(msg))
+        {
+            stashUntilTick = Math.max(stashUntilTick, tick + com.forgebingo.core.StashGuard.MESSAGE_TICKS);
+        }
         // only lines the game itself writes: a player typing the same words in chat must not set this off
         if (type.equals("GAMEMESSAGE") || type.equals("FRIENDSCHATNOTIFICATION") || type.equals("SPAM")) watchSpecialLoot(msg, tick);
         if (type.equals("CLAN_MESSAGE") || type.equals("CLAN_GIM_MESSAGE") || type.equals("FRIENDSCHATNOTIFICATION"))
@@ -1930,6 +1946,8 @@ public class ForgeBingoPlugin extends Plugin
         // nothing is earned with a bank open: gear taken out of it is the player's own (owner, 2026-11-28: Oathplate
         // and an Inferno cape taken out of the bank were reported as rewards; the bank's item list alone missed them)
         if (bankOpen()) activityWatcher.onReclaim(tick);
+        // the same at a STASH unit, which has no window and is not an item container
+        if (tick <= stashUntilTick) activityWatcher.onReclaim(tick);
         // nothing is earned inside a player's house: gear taken out of its costume room and cape rack is the
         // player's own (those are not item containers, so nothing else tells it apart from a reward)
         List<ActivityWatcher.Drop> drops = activityWatcher.flush(tick, inPvp() || inHouse(), System.currentTimeMillis());
