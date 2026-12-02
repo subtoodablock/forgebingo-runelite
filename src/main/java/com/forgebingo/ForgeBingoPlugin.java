@@ -103,7 +103,7 @@ import okhttp3.OkHttpClient;
 @Slf4j
 public class ForgeBingoPlugin extends Plugin
 {
-    static final String VERSION = "2.1.6";
+    static final String VERSION = "2.1.7";
     private static final long BOARD_POLL_SECONDS = 8;
     /** spot animation id of the level-up fireworks (the one the game plays at 99) */
     private static final int LEVEL_UP_FIREWORKS = 199;
@@ -304,6 +304,7 @@ public class ForgeBingoPlugin extends Plugin
         connect();
         scheduleQueueDrain(2_000);
         boardFuture = executor.scheduleWithFixedDelay(this::pollBoardSafely, 5, BOARD_POLL_SECONDS, TimeUnit.SECONDS);
+        playtimeFuture = executor.scheduleWithFixedDelay(this::sendPlaytimeSafely, PLAYTIME_SECONDS, PLAYTIME_SECONDS, TimeUnit.SECONDS);
     }
 
     @Override
@@ -316,6 +317,9 @@ public class ForgeBingoPlugin extends Plugin
             queueFuture = null;
         }
         if (boardFuture != null) boardFuture.cancel(false);
+        if (playtimeFuture != null) playtimeFuture.cancel(false);
+        playRsn = null;
+        playHash = null;
         // whatever the worker has not written yet (an event added a moment ago) goes to disk before the queue is let go
         flushQueue(queue);
         // what is already queued still runs (each task checks running); nothing new is taken after this
@@ -536,6 +540,64 @@ public class ForgeBingoPlugin extends Plugin
         String newest = activity.newest(now);
         List<String> lines = activity.lines(now);
         notifyPanel(p -> p.setActivity(newest, lines));
+    }
+
+    /**
+     * Time logged in (owner, 2026-12-02): while a game account is logged in the plugin says so every two minutes, and
+     * the server adds the time between two such messages to that account's hours on the bingo's stats page.
+     */
+    private static final long PLAYTIME_SECONDS = 120;
+    private ScheduledFuture<?> playtimeFuture;
+    /** the game account that is logged in right now; null on the login screen */
+    private volatile String playRsn;
+    private volatile String playHash;
+    /** the server answered 404: it does not count play time (yet), so it is not asked again this session */
+    private volatile boolean playtimeUnsupported;
+
+    /** Client thread, every game tick: remembers who is logged in; a login is reported straight away. */
+    private void notePlayer()
+    {
+        Player me = client.getLocalPlayer();
+        long hash = client.getAccountHash();
+        String rsn = me == null ? null : Sanitizer.normalizeRsn(me.getName());
+        if (!Sanitizer.validRsn(rsn) || hash == -1) return;
+        String accountHash = Long.toString(hash);
+        boolean fresh = !accountHash.equals(playHash);
+        playRsn = rsn;
+        playHash = accountHash;
+        if (fresh) executor.execute(this::sendPlaytimeSafely);
+    }
+
+    /** Client thread: the account logged out. Its last minutes are reported, then nobody is logged in. */
+    private void playerLoggedOut()
+    {
+        if (playHash == null) return;
+        String rsn = playRsn;
+        String accountHash = playHash;
+        playRsn = null;
+        playHash = null;
+        executor.execute(() -> sendPlaytime(rsn, accountHash));
+    }
+
+    private void sendPlaytimeSafely()
+    {
+        sendPlaytime(playRsn, playHash);
+    }
+
+    /** Executor thread. Never throws: play time is a nicety and must not disturb anything else. */
+    private void sendPlaytime(String rsn, String accountHash)
+    {
+        try
+        {
+            if (!running || playtimeUnsupported || rsn == null || accountHash == null) return;
+            if (!config.sendPlayTime() || api == null || !api.configured()) return;
+            ApiResult<Object> res = api.playtime(rsn, accountHash);
+            if (res.status == 404) playtimeUnsupported = true;
+        }
+        catch (RuntimeException ex)
+        {
+            log.debug("play time not sent", ex);
+        }
     }
 
     /** Client thread: once logged in, report the RSN + account hash (POST /v1/hello) so the server can verify the name. */
@@ -1887,6 +1949,7 @@ public class ForgeBingoPlugin extends Plugin
         // logging out or hopping closes the board (map LOADING does not; the input ignores clicks until LOGGED_IN)
         if (e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING || e.getGameState() == GameState.CONNECTION_LOST) boardOverlay.close();
         if (e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING) requestWomUpdate();
+        if (e.getGameState() == GameState.LOGIN_SCREEN) playerLoggedOut();
         // LOGGED_IN also follows every map load: only a real login (or hop) needs the account verified again
         if (e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING || e.getGameState() == GameState.LOGGING_IN) freshLogin = true;
         if (e.getGameState() == GameState.LOGGED_IN && freshLogin)
@@ -1916,6 +1979,7 @@ public class ForgeBingoPlugin extends Plugin
             archiveChests.reset();
         }
         maybeHello();
+        notePlayer();
         if (petDetector.wantsFollower())
         {
             NPC follower = client.getFollower();

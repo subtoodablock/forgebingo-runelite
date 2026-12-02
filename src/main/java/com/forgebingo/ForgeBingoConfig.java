@@ -254,6 +254,15 @@ public interface ForgeBingoConfig extends Config
         return true;
     }
 
+    @ConfigItem(
+        keyName = "sendPlayTime", name = "Time logged in",
+        description = "Report how long each of your accounts is logged in, for the bingo's stats page.",
+        section = events, position = 9)
+    default boolean sendPlayTime()
+    {
+        return true;
+    }
+
     @ConfigSection(name = "Board overlay", description = "The bingo board drawn over the game", position = 7)
     String boardOverlay = "boardOverlay";
 

@@ -103,6 +103,21 @@ public final class ApiClient
     }
 
     /**
+     * POST /v1/playtime {rsn, accountHash}: says this game account is still logged in. The server adds the time since
+     * the last such message to the account's hours for the stats page. A 404 means the server does not count it yet.
+     */
+    public ApiResult<Object> playtime(String rsn, String accountHash)
+    {
+        String name = Sanitizer.normalizeRsn(rsn);
+        if (!Sanitizer.validRsn(name) || accountHash == null || !accountHash.matches("^-?[0-9]{1,20}$"))
+        {
+            return new ApiResult<>(400, null, "not logged in", "invalid_rsn", null, 0);
+        }
+        RequestBody body = RequestBody.create(JSON, gson.toJson(new ApiModels.HelloRequest(name, accountHash)));
+        return execute(builder(url("v1", "playtime")).post(body).build(), Object.class);
+    }
+
+    /**
      * POST /v1/wom/update {rsn}: asks the server to refresh this player's Wise Old Man stats for the bingos that track
      * them (sent on logout / world hop). The server rate-limits it; a 404 means this server has no WOM connector yet.
      */
