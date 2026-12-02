@@ -103,7 +103,7 @@ import okhttp3.OkHttpClient;
 @Slf4j
 public class ForgeBingoPlugin extends Plugin
 {
-    static final String VERSION = "2.1.8";
+    static final String VERSION = "2.1.9";
     private static final long BOARD_POLL_SECONDS = 8;
     /** spot animation id of the level-up fireworks (the one the game plays at 99) */
     private static final int LEVEL_UP_FIREWORKS = 199;
@@ -241,6 +241,10 @@ public class ForgeBingoPlugin extends Plugin
         volatile String player;
         /** items of this drop that a task asks for: ringed where they lie on the ground (null or empty = no ring) */
         volatile Set<Integer> mark;
+        /** the card's words and pictures for this drop (what dropped, from what); null = nothing to name */
+        volatile String title;
+        volatile String from;
+        volatile List<BufferedImage> icons;
 
         Screenshot(int shots, long at)
         {
@@ -2131,7 +2135,12 @@ public class ForgeBingoPlugin extends Plugin
             captureScreenshot(ev.id, shotDelays(ev.sourceType, ev.sourceName, chestWindow), chestWindow);
             // a monster's drop lies on the ground: its board items are ringed in the picture
             Screenshot held = screenshots.get(ev.id);
-            if (held != null && GameEvent.NPC.equals(ev.sourceType)) held.mark = com.forgebingo.core.DropMarker.wanted(ev, currentBoard());
+            if (held != null)
+            {
+                Set<Integer> wanted = com.forgebingo.core.DropMarker.wanted(ev, currentBoard());
+                if (GameEvent.NPC.equals(ev.sourceType)) held.mark = wanted;
+                nameDrop(held, ev, wanted);
+            }
         }
         // kept in memory here (this is the game thread); the worker writes the file, ahead of the send that follows
         List<QueuedEvent> evicted = q.add(new QueuedEvent(ev, System.currentTimeMillis()));
@@ -2300,6 +2309,44 @@ public class ForgeBingoPlugin extends Plugin
             }
         });
         }, () -> shotsInProgress.remove(key));
+    }
+
+    /**
+     * Game thread, as a drop's screenshot is asked for: the words and item pictures for its card. The board's items
+     * of the drop are named (most first); a pet, kill count or finished raid is named itself. Never throws.
+     */
+    private void nameDrop(Screenshot held, GameEvent ev, Set<Integer> wanted)
+    {
+        try
+        {
+            List<String> names = new ArrayList<>();
+            List<Integer> qtys = new ArrayList<>();
+            List<BufferedImage> icons = new ArrayList<>();
+            if (ev.items != null && wanted != null && !wanted.isEmpty())
+            {
+                Map<Integer, Integer> total = new java.util.LinkedHashMap<>();
+                for (GameEvent.Item it : ev.items)
+                {
+                    if (it != null && wanted.contains(it.itemId)) total.merge(it.itemId, Math.max(1, it.quantity), Integer::sum);
+                }
+                for (Map.Entry<Integer, Integer> e : total.entrySet())
+                {
+                    String name = itemManager.getItemComposition(e.getKey()).getName();
+                    if (name == null || name.isEmpty() || "null".equalsIgnoreCase(name)) continue;
+                    names.add(name);
+                    qtys.add(e.getValue());
+                    if (icons.size() < ScreenshotStamp.MAX_ICONS) icons.add(itemManager.getImage(e.getKey(), e.getValue(), false));
+                }
+            }
+            String items = com.forgebingo.core.DropCaption.items(names, qtys);
+            held.title = com.forgebingo.core.DropCaption.headline(ev.sourceType, ev.sourceName, items);
+            held.from = com.forgebingo.core.DropCaption.from(ev.sourceType, ev.sourceName, items);
+            held.icons = icons.isEmpty() ? null : icons;
+        }
+        catch (RuntimeException ex)
+        {
+            log.debug("drop card words skipped", ex);
+        }
     }
 
     /** how far from the player a drop is looked for, in tiles */
@@ -2554,7 +2601,14 @@ public class ForgeBingoPlugin extends Plugin
                 ApiModels.BoardResponse cb = currentBoard();
                 String kw = cb != null && cb.event != null ? cb.event.keyword : null;
                 java.time.ZonedDateTime taken = java.time.ZonedDateTime.now();
-                img = ScreenshotStamp.stamp(img, kw, taken, player, tileName == null ? what : tileName);
+                ScreenshotStamp.Card card = new ScreenshotStamp.Card();
+                card.player = player;
+                card.team = cb == null ? null : cb.teamName;
+                card.teamColor = cb == null ? null : cb.teamColor;
+                card.tile = tileName == null ? what : tileName;
+                card.keyword = kw;
+                card.when = taken;
+                img = ScreenshotStamp.card(img, card);
                 byte[] shot = ScreenshotEncode.jpeg(img, ApiClient.MAX_SCREENSHOT_BYTES);
                 if (shot == null) return;
                 ApiResult<ApiModels.ProofResponse> r = a.uploadTaskScreenshot(team, taskId, shot, kw,
@@ -2713,7 +2767,17 @@ public class ForgeBingoPlugin extends Plugin
                     int i = shots.get(n);
                     BufferedImage img = ImageIO.read(new java.io.ByteArrayInputStream(s.raw[i]));
                     if (img == null) continue;
-                    frames.add(ScreenshotStamp.stamp(img, kw, s.taken[i], s.player, ProofPlan.stampText(tiles, n + 1, shots.size())));
+                    ScreenshotStamp.Card card = new ScreenshotStamp.Card();
+                    card.headline = s.title;
+                    card.from = s.from;
+                    card.icons = s.icons;
+                    card.player = s.player;
+                    card.team = tb == null ? null : tb.teamName;
+                    card.teamColor = tb == null ? null : tb.teamColor;
+                    card.tile = ProofPlan.stampText(tiles, n + 1, shots.size());
+                    card.keyword = kw;
+                    card.when = s.taken[i];
+                    frames.add(ScreenshotStamp.card(img, card));
                     if (first == null) first = s.taken[i];
                 }
                 BufferedImage stacked = ScreenshotStack.vertical(frames);
