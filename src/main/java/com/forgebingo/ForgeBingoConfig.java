@@ -128,6 +128,28 @@ public interface ForgeBingoConfig extends Config
         return true;
     }
 
+    @ConfigItem(
+        keyName = "markDrops",
+        name = "Ring drops on the ground",
+        description = "Draws a gold ring round a drop lying on the ground in its proof screenshot, so it is easy to find. Only the picture is marked; nothing is drawn in your game.",
+        position = 4
+    )
+    default boolean markDrops()
+    {
+        return false; // off until it has been checked in the game (stretched and GPU modes)
+    }
+
+    @ConfigItem(
+        keyName = "screenshotKey",
+        name = "Screenshot key",
+        description = "Takes a screenshot now and sends it as proof for the tile you marked as working on in the ForgeBingo panel. Not set by default.",
+        position = 5
+    )
+    default Keybind screenshotKey()
+    {
+        return Keybind.NOT_SET;
+    }
+
     /** A server address other than the ForgeBingo one that the player approved in the warning dialog. */
     @ConfigItem(keyName = "trustedApiHost", name = "", description = "", hidden = true)
     default String trustedApiHost()

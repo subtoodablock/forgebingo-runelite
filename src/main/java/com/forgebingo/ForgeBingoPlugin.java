@@ -103,7 +103,7 @@ import okhttp3.OkHttpClient;
 @Slf4j
 public class ForgeBingoPlugin extends Plugin
 {
-    static final String VERSION = "2.1.7";
+    static final String VERSION = "2.1.8";
     private static final long BOARD_POLL_SECONDS = 8;
     /** spot animation id of the level-up fireworks (the one the game plays at 99) */
     private static final int LEVEL_UP_FIREWORKS = 199;
@@ -239,6 +239,8 @@ public class ForgeBingoPlugin extends Plugin
         final java.time.ZonedDateTime[] taken;
         final long at;
         volatile String player;
+        /** items of this drop that a task asks for: ringed where they lie on the ground (null or empty = no ring) */
+        volatile Set<Integer> mark;
 
         Screenshot(int shots, long at)
         {
@@ -301,6 +303,7 @@ public class ForgeBingoPlugin extends Plugin
         overlayManager.add(boardOverlay);
         boardInput = new BoardOverlayInput(client, boardOverlay, config);
         boardInput.register(mouseManager, keyManager);
+        keyManager.registerKeyListener(screenshotHotkey);
         connect();
         scheduleQueueDrain(2_000);
         boardFuture = executor.scheduleWithFixedDelay(this::pollBoardSafely, 5, BOARD_POLL_SECONDS, TimeUnit.SECONDS);
@@ -327,6 +330,7 @@ public class ForgeBingoPlugin extends Plugin
         overlayManager.remove(effects);
         effects.clear();
         if (boardInput != null) boardInput.unregister(mouseManager, keyManager);
+        keyManager.unregisterKeyListener(screenshotHotkey);
         boardInput = null;
         overlayManager.remove(boardOverlay);
         boardOverlay.reset();
@@ -2125,6 +2129,9 @@ public class ForgeBingoPlugin extends Plugin
         if (maybeScreenshot && config.screenshotOnMatch() && (ProofPolicy.couldCount(ev, currentBoard(), liveBoards) || (chestWindow && ProofPolicy.raidWithChest(ev.sourceName) && freshRaidKc() != null)))
         {
             captureScreenshot(ev.id, shotDelays(ev.sourceType, ev.sourceName, chestWindow), chestWindow);
+            // a monster's drop lies on the ground: its board items are ringed in the picture
+            Screenshot held = screenshots.get(ev.id);
+            if (held != null && GameEvent.NPC.equals(ev.sourceType)) held.mark = com.forgebingo.core.DropMarker.wanted(ev, currentBoard());
         }
         // kept in memory here (this is the game thread); the worker writes the file, ahead of the send that follows
         List<QueuedEvent> evicted = q.add(new QueuedEvent(ev, System.currentTimeMillis()));
@@ -2249,6 +2256,9 @@ public class ForgeBingoPlugin extends Plugin
                 shotsInProgress.remove(key);
                 return;
             }
+            // where the drop lies in this very frame (client thread), for the ring
+            Screenshot wantedOf = screenshots.get(eventId);
+            final List<java.awt.Rectangle> rings = dropRings(wantedOf == null ? null : wantedOf.mark, image);
             // the moment the frame was drawn (the stamp and capturedAt), not when the worker gets round to saving it
             final java.time.ZonedDateTime taken = java.time.ZonedDateTime.now();
             // the player's name, read on the client thread as the frame is captured
@@ -2257,6 +2267,16 @@ public class ForgeBingoPlugin extends Plugin
             try
             {
                 BufferedImage img = ImageUtil.bufferedImageFromImage(image);
+                if (!rings.isEmpty())
+                {
+                    // drawn on a copy: the frame itself may be the game's own picture
+                    BufferedImage copy = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_RGB);
+                    java.awt.Graphics2D g = copy.createGraphics();
+                    g.drawImage(img, 0, 0, null);
+                    g.dispose();
+                    com.forgebingo.core.DropMarker.mark(copy, rings);
+                    img = copy;
+                }
                 if (config.screenshotSidebar())
                 {
                     img = withWindow(img);
@@ -2280,6 +2300,106 @@ public class ForgeBingoPlugin extends Plugin
             }
         });
         }, () -> shotsInProgress.remove(key));
+    }
+
+    /** how far from the player a drop is looked for, in tiles */
+    private static final int RING_REACH = 14;
+
+    /**
+     * Client thread, as a proof frame is captured: where the wanted items lie on the ground, as areas of the picture.
+     * Never throws; no ring is better than no picture.
+     */
+    private List<java.awt.Rectangle> dropRings(Set<Integer> wanted, java.awt.Image image)
+    {
+        List<java.awt.Rectangle> out = new ArrayList<>();
+        if (wanted == null || wanted.isEmpty() || image == null || !config.markDrops()) return out;
+        try
+        {
+            Player me = client.getLocalPlayer();
+            net.runelite.api.WorldView wv = client.getTopLevelWorldView();
+            java.awt.Dimension real = client.getRealDimensions();
+            int iw = image.getWidth(null);
+            int ih = image.getHeight(null);
+            if (me == null || wv == null || wv.getScene() == null || me.getLocalLocation() == null) return out;
+            if (real == null || real.width <= 0 || real.height <= 0 || iw <= 0 || ih <= 0) return out;
+            double sx = iw / (double) real.width;
+            double sy = ih / (double) real.height;
+            net.runelite.api.Tile[][] tiles = wv.getScene().getTiles()[wv.getPlane()];
+            int cx = me.getLocalLocation().getSceneX();
+            int cy = me.getLocalLocation().getSceneY();
+            for (int x = Math.max(0, cx - RING_REACH); x <= cx + RING_REACH && x < tiles.length; x++)
+            {
+                for (int y = Math.max(0, cy - RING_REACH); y <= cy + RING_REACH && y < tiles[x].length; y++)
+                {
+                    net.runelite.api.Tile t = tiles[x][y];
+                    List<TileItem> items = t == null ? null : t.getGroundItems();
+                    if (items == null || t.getLocalLocation() == null) continue;
+                    boolean here = false;
+                    for (TileItem it : items)
+                    {
+                        if (it == null || it.getOwnership() == TileItem.OWNERSHIP_OTHER) continue;
+                        if (wanted.contains(itemManager.canonicalize(it.getId()))) { here = true; break; }
+                    }
+                    if (!here) continue;
+                    java.awt.Polygon poly = net.runelite.api.Perspective.getCanvasTilePoly(client, t.getLocalLocation());
+                    java.awt.Rectangle r = poly == null ? null : com.forgebingo.core.DropMarker.scaled(poly.getBounds(), sx, sy, iw, ih);
+                    if (r != null) out.add(r);
+                    if (out.size() >= com.forgebingo.core.DropMarker.MAX_RINGS) return out;
+                }
+            }
+        }
+        catch (RuntimeException ex)
+        {
+            log.debug("drop ring skipped", ex);
+            out.clear();
+        }
+        return out;
+    }
+
+    /** The "Screenshot key": proof for the tile the player marked as working on. */
+    private final net.runelite.client.util.HotkeyListener screenshotHotkey = new net.runelite.client.util.HotkeyListener(() -> config.screenshotKey())
+    {
+        @Override
+        public void hotkeyPressed()
+        {
+            screenshotForWorkingOn();
+        }
+    };
+
+    /** Any thread: sends a screenshot for the first unfinished tile the player is working on, or says how to pick one. */
+    void screenshotForWorkingOn()
+    {
+        ApiModels.BoardResponse b = currentBoard();
+        if (b == null || b.tiles == null)
+        {
+            notice("Connect the plugin to your team first.", true);
+            return;
+        }
+        for (ApiModels.Tile t : b.tiles)
+        {
+            if (t == null || t.completed || TileInfo.isFree(t) || !isWorkingOn(t)) continue;
+            String title = TileInfo.shownTitle(t);
+            if (TileInfo.isSecret(t))
+            {
+                if (t.proofTaskId == null || t.proofTaskId.isEmpty()) continue;
+                sendScreenshotProof(b.teamBoardId, t.proofTaskId, title, title);
+                return;
+            }
+            if (t.tasks == null) continue;
+            ApiModels.Task pick = null;
+            for (ApiModels.Task k : t.tasks)
+            {
+                if (k == null || k.id == null) continue;
+                if (pick == null) pick = k;
+                if (!k.completed) { pick = k; break; }
+            }
+            if (pick == null) continue;
+            String what = pick.description == null || pick.description.isEmpty() ? title : pick.description;
+            String tileName = t.tasks.size() > 1 && !what.equals(title) ? title + ": " + what : title;
+            sendScreenshotProof(b.teamBoardId, pick.id, what, tileName);
+            return;
+        }
+        notice("Pick the tile you are working on in the ForgeBingo panel first. The screenshot key sends proof for that tile.", true);
     }
 
     /** Event ids whose screenshot is being taken right now (requested, not yet stored or given up). */
