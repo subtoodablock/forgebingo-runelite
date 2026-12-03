@@ -103,7 +103,7 @@ import okhttp3.OkHttpClient;
 @Slf4j
 public class ForgeBingoPlugin extends Plugin
 {
-    static final String VERSION = "2.1.9";
+    static final String VERSION = "2.1.10";
     private static final long BOARD_POLL_SECONDS = 8;
     /** spot animation id of the level-up fireworks (the one the game plays at 99) */
     private static final int LEVEL_UP_FIREWORKS = 199;
@@ -245,6 +245,8 @@ public class ForgeBingoPlugin extends Plugin
         volatile String title;
         volatile String from;
         volatile List<BufferedImage> icons;
+        /** reaches zero once every item picture of the card has been drawn by the client (they load a moment late) */
+        volatile java.util.concurrent.CountDownLatch iconsReady;
 
         Screenshot(int shots, long at)
         {
@@ -2338,6 +2340,17 @@ public class ForgeBingoPlugin extends Plugin
                     if (icons.size() < ScreenshotStamp.MAX_ICONS) icons.add(itemManager.getImage(e.getKey(), e.getValue(), false));
                 }
             }
+            if (!icons.isEmpty())
+            {
+                // an item picture is filled in by the client a moment after it is asked for: the upload waits for it
+                java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(icons.size());
+                for (BufferedImage icon : icons)
+                {
+                    if (icon instanceof net.runelite.client.util.AsyncBufferedImage) ((net.runelite.client.util.AsyncBufferedImage) icon).onLoaded(ready::countDown);
+                    else ready.countDown();
+                }
+                held.iconsReady = ready;
+            }
             String items = com.forgebingo.core.DropCaption.items(names, qtys);
             held.title = com.forgebingo.core.DropCaption.headline(ev.sourceType, ev.sourceName, items);
             held.from = com.forgebingo.core.DropCaption.from(ev.sourceType, ev.sourceName, items);
@@ -2346,6 +2359,24 @@ public class ForgeBingoPlugin extends Plugin
         catch (RuntimeException ex)
         {
             log.debug("drop card words skipped", ex);
+        }
+    }
+
+    /** how long an upload waits for the card's item pictures before it goes without them */
+    static final long ICON_WAIT_MILLIS = 2000;
+
+    /** Worker thread: waits (briefly) until the card's item pictures are drawn. Never on the game thread. */
+    private void awaitIcons(Screenshot s)
+    {
+        java.util.concurrent.CountDownLatch ready = s.iconsReady;
+        if (ready == null || client.isClientThread()) return;
+        try
+        {
+            if (!ready.await(ICON_WAIT_MILLIS, TimeUnit.MILLISECONDS)) log.debug("card item pictures not ready; sent without waiting longer");
+        }
+        catch (InterruptedException ex)
+        {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -2744,6 +2775,7 @@ public class ForgeBingoPlugin extends Plugin
         List<Integer> shots = new ArrayList<>();
         for (int i = 0; i < s.raw.length; i++) if (s.raw[i] != null && s.taken[i] != null) shots.add(i);
         if (shots.isEmpty()) return;
+        awaitIcons(s);
         // One upload per team, attached to that team's submissions from matched[].submissionId; the file is named
         // after the (first) task this drop counted for, e.g. big-boners_3f2a9c1e.png
         Map<String, String> titles = tileTitles;
