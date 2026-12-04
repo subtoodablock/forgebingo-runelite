@@ -103,8 +103,12 @@ import okhttp3.OkHttpClient;
 @Slf4j
 public class ForgeBingoPlugin extends Plugin
 {
-    static final String VERSION = "2.1.11";
-    private static final long BOARD_POLL_SECONDS = 8;
+    static final String VERSION = "2.1.12";
+    /**
+     * How often the board list is checked (2.1.12, speed plan step 7: was 8 s). Most of what the server handled was this
+     * check; a drop the plugin itself reports still updates the board at once (it polls straight after a match).
+     */
+    private static final long BOARD_POLL_SECONDS = 15;
     /** spot animation id of the level-up fireworks (the one the game plays at 99) */
     private static final int LEVEL_UP_FIREWORKS = 199;
     /** long enough to outlast a rate-limit pause (the server answers 429 with a 60 s wait) */
