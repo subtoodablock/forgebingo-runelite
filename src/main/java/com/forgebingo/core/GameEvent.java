@@ -61,6 +61,8 @@ public final class GameEvent
     /** level: lower-case skill name, or "overall". */
     public String skill;
     public Integer level;
+    /** raid_chest of a raid: team size, and for the Chambers of Xeric the points (2.1.11); null for everything else */
+    public RaidTracker.Info raid;
     public String pluginVersion;
     public Integer world;
 

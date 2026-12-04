@@ -32,6 +32,7 @@ This plugin sends data to the ForgeBingo server (a third-party service, not run 
 
 - your API key, RuneScape name and account hash (to link you to your team and stop name changes from being abused)
 - the drops, loot, collection log slots, pets, kill counts and levels listed above, with the time they happened
+- with a raid's reward chest: your team size, in the Chambers of Xeric your points and the team's points and whether it was challenge mode, and in the Tombs of Amascut the raid level (numbers only, no other players' names)
 - while you are logged in to the game, a short "still logged in" message every two minutes (RuneScape name and account hash), so the bingo's stats page can show time logged in; turn off **Time logged in** and it is not sent
 - a screenshot of the game window as proof, only after the server confirms a drop counts for your team, while
   **Screenshot on matched drop** is on (it is on by default; turn it off and no automatic screenshots are taken or

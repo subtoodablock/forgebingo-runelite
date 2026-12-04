@@ -103,7 +103,7 @@ import okhttp3.OkHttpClient;
 @Slf4j
 public class ForgeBingoPlugin extends Plugin
 {
-    static final String VERSION = "2.1.10";
+    static final String VERSION = "2.1.11";
     private static final long BOARD_POLL_SECONDS = 8;
     /** spot animation id of the level-up fireworks (the one the game plays at 99) */
     private static final int LEVEL_UP_FIREWORKS = 199;
@@ -182,6 +182,7 @@ public class ForgeBingoPlugin extends Plugin
     private volatile boolean automationNoticeShown;
     /** Pairs the "funny feeling" chat line with the pet it was about (core/PetDetector). Client thread only. */
     private final PetDetector petDetector = new PetDetector();
+    private final com.forgebingo.core.RaidTracker raidTracker = new com.forgebingo.core.RaidTracker();
     /** Collection log item name -> id: server catalogue + this board's task items + the static pet table. */
     private final ItemNames itemNames = new ItemNames();
     private volatile long catalogueLoadedAt;
@@ -1418,6 +1419,8 @@ public class ForgeBingoPlugin extends Plugin
         String tier = GameEvent.CLUE.equals(type) ? SourceClassifier.clueTier(e.getName()) : null;
         ev.sourceName = tier != null ? tier : e.getName();
         addItems(ev, e.getItems());
+        // a raid's chest also says how the raid went: team size, and the Chambers' points (for the bingo's dry meter)
+        if (GameEvent.RAID_CHEST.equals(type)) ev.raid = raidTracker.forChest(e.getName(), client.getTickCount());
         // Raid, Barrows, Moons and other reward chests post their loot as the loot window opens (owner, 2026-11-12):
         // the proof is that window, taken twice a moment apart so one of the two shows it fully drawn.
         submit(ev, true, !GameEvent.CLUE.equals(type));
@@ -1977,10 +1980,43 @@ public class ForgeBingoPlugin extends Plugin
         }
     }
 
+    /**
+     * While the player is inside a raid, note what the game shows about it for the reward chest's event: team size,
+     * the Chambers of Xeric's points and challenge mode, the Tombs of Amascut's raid level. Numbers only, and only
+     * while "raids, chests and clues" are being sent. The game shows no points for the Theatre or the Tombs.
+     */
+    private void watchRaid(int tick)
+    {
+        if (tick % 5 != 0 || !config.sendChestLoot()) return;
+        if (client.getVarbitValue(net.runelite.api.gameval.VarbitID.RAIDS_CLIENT_INDUNGEON) == 1)
+        {
+            raidTracker.seeCox(tick, client.getVarbitValue(net.runelite.api.gameval.VarbitID.RAIDS_CLIENT_PARTYSIZE),
+                client.getVarpValue(4609), // the player's own points in the Chambers (VarPlayer.RAIDS_PERSONAL_POINTS)
+                client.getVarbitValue(net.runelite.api.gameval.VarbitID.RAIDS_CLIENT_PARTYSCORE),
+                client.getVarbitValue(net.runelite.api.gameval.VarbitID.RAIDS_CHALLENGE_MODE) == 1);
+        }
+        if (client.getVarbitValue(net.runelite.api.gameval.VarbitID.TOB_CLIENT_PARTYSTATUS) >= 2) // 2 = inside, 3 = watching after a death
+        {
+            int n = 0;
+            for (int v = net.runelite.api.gameval.VarbitID.TOB_CLIENT_P0; v <= net.runelite.api.gameval.VarbitID.TOB_CLIENT_P4; v++)
+            {
+                if (client.getVarbitValue(v) != 0) n++;
+            }
+            raidTracker.seeTob(tick, n);
+        }
+        int toa = 0;
+        for (int v = net.runelite.api.gameval.VarbitID.TOA_CLIENT_P0; v <= net.runelite.api.gameval.VarbitID.TOA_CLIENT_P7; v++)
+        {
+            if (client.getVarbitValue(v) != 0) toa++;
+        }
+        if (toa > 0) raidTracker.seeToa(tick, toa, client.getVarbitValue(net.runelite.api.gameval.VarbitID.TOA_CLIENT_RAID_LEVEL));
+    }
+
     @Subscribe
     public void onGameTick(GameTick e)
     {
         int tick = client.getTickCount();
+        watchRaid(tick);
         // leaving (or entering) a raid's instance: the next Archive chests belong to another raid
         boolean instance = client.getTopLevelWorldView() != null && client.getTopLevelWorldView().isInstance();
         if (instance != wasInstance)
