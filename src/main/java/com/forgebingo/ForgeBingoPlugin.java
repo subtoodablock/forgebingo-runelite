@@ -317,7 +317,7 @@ public class ForgeBingoPlugin extends Plugin
         keyManager.registerKeyListener(screenshotHotkey);
         connect();
         scheduleQueueDrain(2_000);
-        boardFuture = executor.scheduleWithFixedDelay(this::pollBoardSafely, 5, BOARD_POLL_SECONDS, TimeUnit.SECONDS);
+        boardFuture = executor.scheduleWithFixedDelay(this::pollBoardOnTimer, 5, BOARD_POLL_SECONDS, TimeUnit.SECONDS);
         playtimeFuture = executor.scheduleWithFixedDelay(this::sendPlaytimeSafely, PLAYTIME_SECONDS, PLAYTIME_SECONDS, TimeUnit.SECONDS);
     }
 
@@ -1045,6 +1045,23 @@ public class ForgeBingoPlugin extends Plugin
     }
 
     // ---------- board polling ----------
+
+    /** how often the board list is checked while RuneLite is open but not logged in to the game (2.1.12) */
+    private static final long IDLE_POLL_MS = 120_000;
+    private volatile long lastTimedPollAt;
+
+    /**
+     * The timed check: every BOARD_POLL_SECONDS while logged in, every two minutes at the login screen (2.1.12; each check
+     * is a call to the server, and a RuneLite left open at the login screen made as many as a player in game). Checks
+     * asked for by something that happened (a new key, a matched drop, a refresh) never wait for this.
+     */
+    private void pollBoardOnTimer()
+    {
+        long now = System.currentTimeMillis();
+        if (client.getGameState() != GameState.LOGGED_IN && now - lastTimedPollAt < IDLE_POLL_MS) return;
+        lastTimedPollAt = now;
+        pollBoardSafely();
+    }
 
     private void pollBoardSafely()
     {
