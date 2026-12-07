@@ -2434,7 +2434,8 @@ public class ForgeBingoPlugin extends Plugin
         }
         catch (InterruptedException ex)
         {
-            Thread.currentThread().interrupt();
+            // the Plugin Hub does not allow Thread.interrupt (review of 2.1.10); the upload simply goes without waiting
+            log.debug("waiting for card item pictures was cut short; sent without them");
         }
     }
 
