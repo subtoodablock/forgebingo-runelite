@@ -1,9 +1,11 @@
 package com.forgebingo.core;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonSyntaxException;
 import java.io.IOException;
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
@@ -34,8 +36,38 @@ public final class ApiClient
     private final Supplier<String> apiKey;
     private final String pluginVersion;
 
+    // --- the direct door (2.1.13) ---
+    // The frequent calls (board list, board, kills and drops, hello, time logged in) go to the same ForgeBingo server
+    // through its database API (one function, plugin_rpc) instead of its plugin-api function. Same server, same key in
+    // X-API-Key, same data, same answers. Only the ForgeBingo server has this door; any other address, and any answer
+    // that says the door is missing, uses the plugin-api function as before. Pictures always use the function.
+    static final String DIRECT_HOST = "bkdhejyrltialyqjjnko.supabase.co";
+    /** the server's public ("publishable") key, the same one its website sends from every browser; not a secret */
+    static final String DIRECT_KEY = "sb_publishable_CMCVaWzMnhuXzL4nmSld1g_OSTV0g_K";
+    private static final long DIRECT_OFF_MILLIS = 10 * 60_000L;
+    /** base URL -> address of the direct door, or null when that server has none */
+    private final Function<HttpUrl, HttpUrl> directFor;
+    private volatile long directOffUntil;
+    /** the last full board list from the direct door, and the key it was for */
+    private volatile ApiModels.BoardsResponse lastBoards;
+    private volatile String lastBoardsFor;
+
     public ApiClient(OkHttpClient http, Gson gson, Supplier<String> baseUrl, Supplier<String> apiKey, String pluginVersion)
     {
+        this(http, gson, baseUrl, apiKey, pluginVersion, ApiClient::defaultDirect);
+    }
+
+    /** The direct door of the ForgeBingo server itself; no other server has one. */
+    static HttpUrl defaultDirect(HttpUrl base)
+    {
+        if (base == null || !base.isHttps() || !DIRECT_HOST.equals(base.host())) return null;
+        return HttpUrl.parse("https://" + DIRECT_HOST + "/rest/v1/rpc/plugin_rpc");
+    }
+
+    ApiClient(OkHttpClient http, Gson gson, Supplier<String> baseUrl, Supplier<String> apiKey, String pluginVersion,
+        Function<HttpUrl, HttpUrl> directFor)
+    {
+        this.directFor = directFor;
         // no redirects: OkHttp keeps custom headers (X-API-Key) on a redirect to another host, so a redirecting
         // server or proxy could collect the key
         this.http = http.newBuilder().followRedirects(false).followSslRedirects(false).build();
@@ -84,7 +116,7 @@ public final class ApiClient
     /** GET /v1/me */
     public ApiResult<ApiModels.Me> me()
     {
-        return get(url("v1", "me"), ApiModels.Me.class);
+        return direct("me", null, ApiModels.Me.class, () -> get(url("v1", "me"), ApiModels.Me.class));
     }
 
     /**
@@ -99,7 +131,8 @@ public final class ApiClient
             return new ApiResult<>(400, null, "not logged in", "invalid_rsn", null, 0);
         }
         RequestBody body = RequestBody.create(JSON, gson.toJson(new ApiModels.HelloRequest(name, accountHash)));
-        return execute(builder(url("v1", "hello")).post(body).build(), ApiModels.HelloResponse.class);
+        return direct("hello", gson.toJsonTree(new ApiModels.HelloRequest(name, accountHash)).getAsJsonObject(), ApiModels.HelloResponse.class,
+            () -> execute(builder(url("v1", "hello")).post(body).build(), ApiModels.HelloResponse.class));
     }
 
     /**
@@ -114,7 +147,8 @@ public final class ApiClient
             return new ApiResult<>(400, null, "not logged in", "invalid_rsn", null, 0);
         }
         RequestBody body = RequestBody.create(JSON, gson.toJson(new ApiModels.HelloRequest(name, accountHash)));
-        return execute(builder(url("v1", "playtime")).post(body).build(), Object.class);
+        return direct("playtime", gson.toJsonTree(new ApiModels.HelloRequest(name, accountHash)).getAsJsonObject(), Object.class,
+            () -> execute(builder(url("v1", "playtime")).post(body).build(), Object.class));
     }
 
     /**
@@ -126,19 +160,57 @@ public final class ApiClient
         String name = Sanitizer.normalizeRsn(rsn);
         if (!Sanitizer.validRsn(name)) return new ApiResult<>(400, null, "not logged in", "invalid_rsn", null, 0);
         RequestBody body = RequestBody.create(JSON, gson.toJson(java.util.Collections.singletonMap("rsn", name)));
-        return execute(builder(url("v1", "wom", "update")).post(body).build(), ApiModels.WomUpdateResponse.class);
+        JsonObject args = new JsonObject();
+        args.addProperty("rsn", name);
+        return direct("wom-update", args, ApiModels.WomUpdateResponse.class,
+            () -> execute(builder(url("v1", "wom", "update")).post(body).build(), ApiModels.WomUpdateResponse.class));
     }
 
     /** GET /v1/boards: non-draft events the user plays in. Poll no faster than every 5 s. */
     public ApiResult<ApiModels.BoardsResponse> boards()
     {
-        return get(url("v1", "boards"), ApiModels.BoardsResponse.class);
+        String key = apiKey.get().trim();
+        ApiModels.BoardsResponse have = key.equals(lastBoardsFor) ? lastBoards : null;
+        ApiResult<ApiModels.BoardsResponse> r = boards(have == null ? null : have.etag);
+        if (r.ok() && r.body != null && r.body.same && have == null)
+        {
+            // "same as yours", but there is none here (the key changed meanwhile): ask for the whole list
+            r = boards(null);
+        }
+        if (!r.ok() || r.body == null) return r;
+        if (r.body.same)
+        {
+            if (have == null) return new ApiResult<>(0, null, "unreadable response", null, null, 0);
+            // a copy of the list, so nothing that reads one answer can change the next
+            ApiModels.BoardsResponse copy = new ApiModels.BoardsResponse();
+            copy.boards = new java.util.ArrayList<>(have.boards);
+            copy.etag = have.etag;
+            return new ApiResult<>(200, copy, null, null, null, 0);
+        }
+        if (r.body.etag != null && r.body.boards != null)
+        {
+            ApiModels.BoardsResponse keep = new ApiModels.BoardsResponse();
+            keep.boards = new java.util.ArrayList<>(r.body.boards);
+            keep.etag = r.body.etag;
+            lastBoards = keep;
+            lastBoardsFor = key;
+        }
+        return r;
+    }
+
+    private ApiResult<ApiModels.BoardsResponse> boards(String etag)
+    {
+        JsonObject args = new JsonObject();
+        if (etag != null) args.addProperty("etag", etag);
+        return direct("boards", args, ApiModels.BoardsResponse.class, () -> get(url("v1", "boards"), ApiModels.BoardsResponse.class));
     }
 
     /** GET /v1/boards/{teamBoardId} */
     public ApiResult<ApiModels.BoardResponse> board(String teamBoardId)
     {
-        return get(url("v1", "boards", teamBoardId), ApiModels.BoardResponse.class);
+        JsonObject args = new JsonObject();
+        args.addProperty("teamBoardId", teamBoardId);
+        return direct("board", args, ApiModels.BoardResponse.class, () -> get(url("v1", "boards", teamBoardId), ApiModels.BoardResponse.class));
     }
 
     /** POST /v1/boards/{teamBoardId}/working-on: mark or unmark a tile you are going for (your team sees it). */
@@ -148,13 +220,21 @@ public final class ApiClient
         m.put("tileId", tileId);
         m.put("on", on);
         RequestBody body = RequestBody.create(JSON, gson.toJson(m));
-        return execute(builder(url("v1", "boards", teamBoardId, "working-on")).post(body).build(), Object.class);
+        JsonObject args = new JsonObject();
+        args.addProperty("teamBoardId", teamBoardId);
+        args.addProperty("tileId", tileId);
+        args.addProperty("on", on);
+        return direct("working-on", args, Object.class,
+            () -> execute(builder(url("v1", "boards", teamBoardId, "working-on")).post(body).build(), Object.class));
     }
 
     /** GET /v1/boards/{teamBoardId}/leaderboard */
     public ApiResult<ApiModels.LeaderboardResponse> leaderboard(String teamBoardId)
     {
-        return get(url("v1", "boards", teamBoardId, "leaderboard"), ApiModels.LeaderboardResponse.class);
+        JsonObject args = new JsonObject();
+        args.addProperty("teamBoardId", teamBoardId);
+        return direct("leaderboard", args, ApiModels.LeaderboardResponse.class,
+            () -> get(url("v1", "boards", teamBoardId, "leaderboard"), ApiModels.LeaderboardResponse.class));
     }
 
     /** GET /v1/catalogue/items: id/name of the server's item catalogue (to resolve collection log names). */
@@ -177,7 +257,11 @@ public final class ApiClient
             return new ApiResult<>(413, null, "event payload too large", "payload_too_large", null, 0);
         }
         RequestBody body = RequestBody.create(JSON, json);
-        return execute(builder(url("v1", "game-events")).post(body).build(), ApiModels.EventResult.class);
+        JsonObject args = new JsonObject();
+        args.add("event", gson.toJsonTree(event));
+        // the event's id makes a second send harmless, so falling back to the function after a failed try is safe
+        return direct("game-event", args, ApiModels.EventResult.class,
+            () -> execute(builder(url("v1", "game-events")).post(body).build(), ApiModels.EventResult.class));
     }
 
     /**
@@ -286,6 +370,46 @@ public final class ApiClient
     }
 
     // --- plumbing ---
+
+    /**
+     * One call through the direct door, or through the plugin-api function when this server has no such door, when the
+     * door is not there (404) or refuses the plugin (401, 403: then it is left alone for ten minutes), or when it is in
+     * trouble (5xx). A call that never got an answer is not tried twice.
+     */
+    private <T> ApiResult<T> direct(String route, JsonObject args, Class<T> type, Supplier<ApiResult<T>> viaFunction)
+    {
+        HttpUrl target = System.currentTimeMillis() < directOffUntil ? null : directFor.apply(parseBaseUrl(baseUrl.get()));
+        if (target == null) return viaFunction.get();
+        JsonObject call = new JsonObject();
+        call.addProperty("p_route", route);
+        call.add("p_args", args == null ? new JsonObject() : args);
+        Request request = builder(target).header("apikey", DIRECT_KEY).post(RequestBody.create(JSON, gson.toJson(call))).build();
+        ApiResult<ApiModels.DirectAnswer> r = execute(http, request, ApiModels.DirectAnswer.class);
+        if (r.status == 0) return new ApiResult<>(0, null, r.error, null, null, 0);
+        ApiModels.DirectAnswer a = r.body;
+        if (!r.ok() || a == null || a.status < 200)
+        {
+            if (r.status == 404 || r.status == 401 || r.status == 403) directOffUntil = System.currentTimeMillis() + DIRECT_OFF_MILLIS;
+            return viaFunction.get();
+        }
+        if (a.status >= 300)
+        {
+            return new ApiResult<>(a.status, null, clip(a.message), clip(a.error), null, Math.max(0, a.retryAfter) * 1000L);
+        }
+        T parsed = null;
+        if (type != Void.class && a.body != null && !a.body.isJsonNull())
+        {
+            try
+            {
+                parsed = sanitize(gson.fromJson(a.body, type));
+            }
+            catch (JsonSyntaxException ex)
+            {
+                return viaFunction.get();
+            }
+        }
+        return new ApiResult<>(a.status, parsed, null, null, null, 0);
+    }
 
     private HttpUrl url(String... segments)
     {

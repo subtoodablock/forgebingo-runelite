@@ -103,6 +103,23 @@ public final class ApiModels
     public static final class BoardsResponse
     {
         public List<BoardSummary> boards;
+        /** direct door only: the list is the one the plugin already has (it sent this stamp), so none is sent again */
+        public boolean same;
+        /** direct door only: the stamp of this list */
+        public String etag;
+    }
+
+    /**
+     * What the direct door (the database function plugin_rpc) answers, always with HTTP 200: the status the plugin-api
+     * function would have given, then either its body or its error.
+     */
+    public static final class DirectAnswer
+    {
+        public int status;
+        public com.google.gson.JsonElement body;
+        public String error;
+        public String message;
+        public long retryAfter;
     }
 
     public static final class Task
