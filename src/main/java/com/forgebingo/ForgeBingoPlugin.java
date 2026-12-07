@@ -606,7 +606,7 @@ public class ForgeBingoPlugin extends Plugin
         try
         {
             if (!running || playtimeUnsupported || rsn == null || accountHash == null) return;
-            if (!config.sendPlayTime() || api == null || !api.configured()) return;
+            if (!config.sendPlayTime() || api == null || !api.configured() || noBingoRunning()) return;
             ApiResult<Object> res = api.playtime(rsn, accountHash);
             if (res.status == 404) playtimeUnsupported = true;
         }
@@ -1059,9 +1059,21 @@ public class ForgeBingoPlugin extends Plugin
     private void pollBoardOnTimer()
     {
         long now = System.currentTimeMillis();
-        if (client.getGameState() != GameState.LOGGED_IN && now - lastTimedPollAt < IDLE_POLL_MS) return;
+        // slow at the login screen, and slow while the player has no bingo running (nothing on a board can change)
+        boolean slow = client.getGameState() != GameState.LOGGED_IN || noBingoRunning();
+        if (slow && now - lastTimedPollAt < IDLE_POLL_MS) return;
         lastTimedPollAt = now;
         pollBoardSafely();
+    }
+
+    /**
+     * True once the board list has been read and none of the player's boards is live: the bingo is over or has not
+     * started. Kills, drops and time logged in are then not sent at all (2.1.12, owner 2026-12-07). Before the first
+     * list arrives this is false, so nothing is lost while the plugin starts.
+     */
+    private boolean noBingoRunning()
+    {
+        return knownBoards != null && liveBoards == 0;
     }
 
     private void pollBoardSafely()
@@ -2181,6 +2193,11 @@ public class ForgeBingoPlugin extends Plugin
         boolean needsItems = GameEvent.NPC.equals(ev.sourceType) || GameEvent.RAID_CHEST.equals(ev.sourceType)
             || GameEvent.CLUE.equals(ev.sourceType) || GameEvent.COLLECTION_LOG.equals(ev.sourceType) || GameEvent.PET.equals(ev.sourceType);
         if (needsItems && (ev.items == null || ev.items.isEmpty()))
+        {
+            return;
+        }
+        // no bingo running for this player: nothing is sent
+        if (noBingoRunning())
         {
             return;
         }
