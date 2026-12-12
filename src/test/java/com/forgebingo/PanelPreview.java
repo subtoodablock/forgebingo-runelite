@@ -115,7 +115,7 @@ public class PanelPreview
         }
     }
 
-    private static final String BOARD = "{'teamBoardId':'b1','teamId':'team1','teamName':'Team 1',"
+    static final String BOARD = "{'teamBoardId':'b1','teamId':'team1','teamName':'Team 1',"
         + "'event':{'id':'e1','name':'BINGIOOOOO','status':'live','active':true},'board':{'id':'bd','title':'Board','size':3},'tiles':["
         + "{'id':'t0','row':0,'col':0,'title':'Barrows item','points':1,'completionMode':'all','completed':false,'tasks':[{'id':'k0','description':'Any Barrows item','requiredQty':1,'sourceType':'npc','approvedQty':0,'rejectedReason':'Drop message not visible'}]},"
         + "{'id':'t1','row':0,'col':1,'title':'10 Araxxor KC','points':1,'completionMode':'all','completed':false,'workingOn':[{'name':'You','me':true}],'tasks':[{'id':'k1','description':'10 kills at Araxxor (team total)','requiredQty':10,'sourceType':'manual','approvedQty':4}]},"

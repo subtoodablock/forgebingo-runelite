@@ -23,7 +23,7 @@ import javax.swing.JToolTip;
  */
 final class TileTip extends JToolTip
 {
-    private static final int W = 244;
+    private static final int W = 222;
     private static final int PAD = 9;
     private static final int BOX = 11;
     private static final Color TEXT_DONE = new Color(0x9fcf9f);
@@ -165,7 +165,7 @@ final class TileTip extends JToolTip
                 String count = k.requiredQty > 1 ? compact(Math.min(k.approvedQty, k.requiredQty)) + " / " + compact(k.requiredQty) : "";
                 int countW = count.isEmpty() ? 0 : sm.stringWidth(count) + 8;
                 int tx = x + BOX + 6;
-                List<String> text = wrap(safe(k.description), sm, right - tx - countW, 3);
+                List<String> text = wrap(safe(k.description), sm, right - tx - countW, 2);
                 if (g != null)
                 {
                     tick(g, x, y + (sm.getHeight() - BOX) / 2, done, skipped);
