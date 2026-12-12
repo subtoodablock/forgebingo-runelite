@@ -834,6 +834,20 @@ final class PanelUi
             });
         }
 
+        private java.util.function.Supplier<javax.swing.JToolTip> tip;
+
+        /** A drawn card in place of the plain hover text (the text stays set, so the hover still triggers). */
+        void setTip(java.util.function.Supplier<javax.swing.JToolTip> tip)
+        {
+            this.tip = tip;
+        }
+
+        @Override
+        public javax.swing.JToolTip createToolTip()
+        {
+            return tip != null ? tip.get() : super.createToolTip();
+        }
+
         void setSelected(boolean on)
         {
             if (selected == on) return;

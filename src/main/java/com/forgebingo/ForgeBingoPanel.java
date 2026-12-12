@@ -1258,22 +1258,9 @@ class ForgeBingoPanel extends PluginPanel
             l.setForeground(new Color(255, 215, 90));
             l.setFont(l.getFont().deriveFont(java.awt.Font.BOLD, Math.max(10f, cell * 0.55f)));
         }
-        StringBuilder tip = new StringBuilder("<html><b>").append(esc(st == TileInfo.State.SECRET ? "Secret tile" : t.title)).append("</b>");
-        if (st == TileInfo.State.SECRET)
-        {
-            // secret tiles never reveal their tasks: only the organizer's own message, when there is one
-            if (t.description != null && !t.description.isEmpty()) tip.append("<br>").append(esc(t.description));
-        }
-        else tip.append(" (").append(BoardOverlay.points(TileInfo.worth(t))).append(")");
-        String reason = TileInfo.needsChangesReason(t);
-        if (reason != null) tip.append("<br><font color='#ff7070'>Needs changes: ").append(esc(reason)).append("</font>");
-        for (ApiModels.Task k : t.tasks)
-        {
-            tip.append("<br>").append(k.completed ? "[x] " : "[ ] ").append(esc(k.description));
-            if (k.requiredQty > 1) tip.append(" ").append(k.approvedQty).append("/").append(k.requiredQty);
-            if (k.pendingQty > 0) tip.append(" (+").append(k.pendingQty).append(" pending)");
-        }
-        l.setToolTipText(tip.append("</html>").toString());
+        // hover: a drawn card (TileTip); the plain text is only what triggers it and what screen readers get
+        l.setToolTipText(st == TileInfo.State.SECRET ? "Secret tile" : t.title == null || t.title.isEmpty() ? "Tile" : t.title);
+        l.setTip(() -> new TileTip(t, l));
         l.setSelected(t.id != null && t.id.equals(selectedTileId));
         if (t.id != null) tileLabels.put(t.id, l);
         l.addMouseListener(new MouseAdapter()
