@@ -103,13 +103,30 @@ import okhttp3.OkHttpClient;
 @Slf4j
 public class ForgeBingoPlugin extends Plugin
 {
-    static final String VERSION = "2.1.13";
+    static final String VERSION = "2.1.14";
     /**
-     * How often the board list is checked (2.1.12, speed plan step 7: was 8 s; owner chose 30 s on 2026-12-04). Most of what
-     * the server handled was this check; a drop the plugin itself reports still updates the board at once (it polls
-     * straight after a match).
+     * How often the board list is checked (2.1.12, speed plan step 7: was 8 s; owner chose 30 s on 2026-12-04, then
+     * 60 s on 2026-12-12 in 2.1.14). Most of what the server handled was this check; a drop the plugin itself reports
+     * still updates the board at once (it polls straight after a match).
      */
-    private static final long BOARD_POLL_SECONDS = 30;
+    private static final long BOARD_POLL_SECONDS = 60;
+
+    /**
+     * Set when the server says the API key is wrong or switched off (401). The timed checks then stop asking: the
+     * answer cannot change until the key does (2.1.14; such plugins used to ask about 500 times a day between them).
+     * Cleared by a new key or address and by Refresh, and tried again by itself once an hour.
+     */
+    private volatile long keyRejectedAt;
+    private static final long KEY_REJECTED_RETRY_MS = 3_600_000;
+
+    private boolean keyRejected()
+    {
+        long at = keyRejectedAt;
+        if (at == 0) return false;
+        if (System.currentTimeMillis() - at < KEY_REJECTED_RETRY_MS) return true;
+        keyRejectedAt = 0;
+        return false;
+    }
     /** spot animation id of the level-up fireworks (the one the game plays at 99) */
     private static final int LEVEL_UP_FIREWORKS = 199;
     /** long enough to outlast a rate-limit pause (the server answers 429 with a 60 s wait) */
@@ -493,6 +510,8 @@ public class ForgeBingoPlugin extends Plugin
                 return;
             }
             ApiResult<ApiModels.Me> me = api.me();
+            if (me.status == 401) keyRejectedAt = System.currentTimeMillis();
+            else if (me.ok()) keyRejectedAt = 0;
             if (me.ok() && me.body != null)
             {
                 notifyPanel(p -> {
@@ -948,6 +967,7 @@ public class ForgeBingoPlugin extends Plugin
             // another key (or server) has other boards: forget the old list, or its live board would look newly
             // opened ("The bingo is live!", the reveal, the saved board choice overwritten)
             boardEpoch.incrementAndGet();
+            keyRejectedAt = 0;
             knownBoards = null;
             liveBoards = 0;
             selectedBoardId = null;
@@ -965,7 +985,7 @@ public class ForgeBingoPlugin extends Plugin
     {
         ApiClient a = api;
         long now = System.currentTimeMillis();
-        if (a == null || !a.configured() || now - catalogueTriedAt < CATALOGUE_RETRY_MILLIS
+        if (a == null || !a.configured() || keyRejected() || now - catalogueTriedAt < CATALOGUE_RETRY_MILLIS
             || (catalogueLoadedAt > 0 && now - catalogueLoadedAt < CATALOGUE_REFRESH_MILLIS))
         {
             return;
@@ -1101,7 +1121,7 @@ public class ForgeBingoPlugin extends Plugin
     private void pollBoard()
     {
         ApiClient a = api;
-        if (!running || a == null || !a.configured())
+        if (!running || a == null || !a.configured() || keyRejected())
         {
             return;
         }
@@ -1117,6 +1137,7 @@ public class ForgeBingoPlugin extends Plugin
         if (epoch != boardEpoch.get()) return;
         if (!list.ok() || list.body == null)
         {
+            if (list.status == 401) keyRejectedAt = System.currentTimeMillis();
             boardFailures++;
             pollProblem = "boards";
             notifyPanel(p -> p.setStatus(false, "Boards: " + list.describe()));
