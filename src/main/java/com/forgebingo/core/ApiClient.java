@@ -291,7 +291,7 @@ public final class ApiClient
             return new ApiResult<>(400, null, "1-25 submission ids required", "invalid_targets", null, 0);
         }
         RequestBody body = proofBody("submissionIds", String.join(",", submissionIds), png, stampKeyword, capturedAt, label);
-        return execute(uploadHttp, builder(url("v1", "boards", teamBoardId, "proofs")).post(body).build(), ApiModels.ProofResponse.class);
+        return withPreview(execute(uploadHttp, builder(url("v1", "boards", teamBoardId, "proofs")).post(body).build(), ApiModels.ProofResponse.class), png);
     }
 
     /**
@@ -318,7 +318,47 @@ public final class ApiClient
             return new ApiResult<>(413, null, "screenshot too large", "payload_too_large", null, 0);
         }
         RequestBody body = proofBody("taskId", taskId, png, stampKeyword, capturedAt, label);
-        return execute(uploadHttp, builder(url("v1", "boards", teamBoardId, "proofs")).post(body).build(), ApiModels.ProofResponse.class);
+        return withPreview(execute(uploadHttp, builder(url("v1", "boards", teamBoardId, "proofs")).post(body).build(), ApiModels.ProofResponse.class), png);
+    }
+
+    /**
+     * After a screenshot was stored: sends a small copy of it (2.1.14) so lists on the website can show that instead of
+     * downloading the full picture. It goes to the proof-thumb function that sits next to plugin-api on the same
+     * server, with the same key. Whatever happens here, the upload's own answer is returned unchanged: the proof is
+     * already saved, a preview is only a saving.
+     */
+    private ApiResult<ApiModels.ProofResponse> withPreview(ApiResult<ApiModels.ProofResponse> stored, byte[] picture)
+    {
+        try
+        {
+            String path = stored.ok() && stored.body != null && stored.body.proof != null ? stored.body.proof.storagePath : null;
+            HttpUrl target = previewUrl(parseBaseUrl(baseUrl.get()));
+            if (path == null || path.length() > 400 || target == null) return stored;
+            byte[] small = ScreenshotEncode.preview(picture);
+            if (small == null) return stored;
+            RequestBody body = new MultipartBody.Builder().setType(MultipartBody.FORM)
+                .addFormDataPart("path", path)
+                .addFormDataPart("thumb", "thumb.jpg", RequestBody.create(MediaType.parse("image/jpeg"), small)).build();
+            execute(uploadHttp, builder(target).post(body).build(), Void.class);
+        }
+        catch (RuntimeException ex)
+        {
+            // no preview: the site shows the full picture
+        }
+        return stored;
+    }
+
+    /** .../functions/v1/plugin-api becomes .../functions/v1/proof-thumb; any other address has no preview function. */
+    static HttpUrl previewUrl(HttpUrl base)
+    {
+        if (base == null) return null;
+        List<String> segs = new java.util.ArrayList<>(base.pathSegments());
+        while (!segs.isEmpty() && segs.get(segs.size() - 1).isEmpty()) segs.remove(segs.size() - 1);
+        if (segs.isEmpty() || !"plugin-api".equals(segs.get(segs.size() - 1))) return null;
+        segs.set(segs.size() - 1, "proof-thumb");
+        HttpUrl.Builder b = base.newBuilder().encodedPath("/");
+        for (String s : segs) b.addPathSegment(s);
+        return b.build();
     }
 
     /** The task name the server uses for the file name (letters, digits and spaces only, at most 60). */

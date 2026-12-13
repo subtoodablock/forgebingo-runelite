@@ -68,6 +68,62 @@ public final class ScreenshotEncode
         return bytes.toByteArray();
     }
 
+    /** widest a preview picture is, and the most it may weigh (the server refuses bigger ones) */
+    public static final int PREVIEW_WIDTH = 480;
+    public static final int PREVIEW_MAX_BYTES = 150_000;
+
+    /**
+     * A small JPEG of a screenshot (at most PREVIEW_WIDTH wide), sent along with it so lists on the website can show
+     * this instead of downloading the full picture (2.1.14: full pictures in lists were most of the site's data use).
+     * Null when the picture cannot be read or shrunk; the upload then simply goes without one.
+     */
+    public static byte[] preview(byte[] picture)
+    {
+        try
+        {
+            BufferedImage img = picture == null ? null : ImageIO.read(new java.io.ByteArrayInputStream(picture));
+            if (img == null || img.getWidth() < 1 || img.getHeight() < 1) return null;
+            int w = Math.min(PREVIEW_WIDTH, img.getWidth());
+            int h = Math.max(1, Math.round(img.getHeight() * (w / (float) img.getWidth())));
+            // halve until close to the target, then one last step: much cleaner text than a single big shrink
+            BufferedImage cur = img;
+            while (cur.getWidth() / 2 >= w && cur.getHeight() / 2 >= 1)
+            {
+                cur = scaled(cur, cur.getWidth() / 2, Math.max(1, cur.getHeight() / 2));
+            }
+            if (cur.getWidth() != w || cur.getHeight() != h || cur.getType() != BufferedImage.TYPE_INT_RGB) cur = scaled(cur, w, h);
+            for (float q : new float[] {0.72f, 0.55f, 0.4f})
+            {
+                byte[] out = encode(cur, q);
+                if (out == null) return null;
+                if (out.length <= PREVIEW_MAX_BYTES) return out;
+            }
+            return null;
+        }
+        catch (IOException | RuntimeException ex)
+        {
+            return null;
+        }
+    }
+
+    private static BufferedImage scaled(BufferedImage src, int w, int h)
+    {
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = out.createGraphics();
+        try
+        {
+            g.setColor(Color.BLACK);
+            g.fillRect(0, 0, w, h);
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(src, 0, 0, w, h, null);
+        }
+        finally
+        {
+            g.dispose();
+        }
+        return out;
+    }
+
     /** True when the bytes are a JPEG (FF D8 FF), else they are treated as PNG. */
     public static boolean isJpeg(byte[] b)
     {

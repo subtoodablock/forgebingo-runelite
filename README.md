@@ -36,7 +36,8 @@ This plugin sends data to the ForgeBingo server (a third-party service, not run 
 - while you are logged in to the game, a short "still logged in" message every two minutes (RuneScape name and account hash), so the bingo's stats page can show time logged in; turn off **Time logged in** and it is not sent
 - a screenshot of the game window as proof, only after the server confirms a drop counts for your team, while
   **Screenshot on matched drop** is on (it is on by default; turn it off and no automatic screenshots are taken or
-  sent). The screenshot may show your chat box.
+  sent). The screenshot may show your chat box. A small copy of the same screenshot is sent with it, so lists on the website load a
+  preview instead of the full picture.
   Screenshots are never taken while the bank PIN keypad is open or while you are logged out, and while the ForgeBingo panel
   is open the sidebar is included too, unless you turn off **Include sidebar in screenshots** (other plugins' panels
   are never captured)
