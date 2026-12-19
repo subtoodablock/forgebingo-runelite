@@ -47,6 +47,9 @@ public final class TileIcons
         TITLE.put("xp", 2528);                  // Lamp
         TITLE.put("goblin", 288);               // Goblin mail
         TITLE.put("fire cape", 6570);
+        // bonus tiles named "7 points" have no picture: a casket, like the chest the website shows (owner, 2026-12-18)
+        TITLE.put("points", 405);
+        TITLE.put("point", 405);
 
         EMOJI.put("🎁", 6199);        // gift
         EMOJI.put("💀", 964);         // skull

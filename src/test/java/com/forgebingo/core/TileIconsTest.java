@@ -29,6 +29,8 @@ public class TileIconsTest
         assertEquals(Integer.valueOf(11640), TileIcons.fallbackItem(tile("Solo 250K XP", null)));
         assertEquals(Integer.valueOf(21018), TileIcons.fallbackItem(tile("Grandmaster raider", null)));
         assertEquals(Integer.valueOf(6199), TileIcons.fallbackItem(tile("Free space", null)));
+        assertEquals(Integer.valueOf(405), TileIcons.fallbackItem(tile("12 points", null)));
+        assertEquals(Integer.valueOf(405), TileIcons.fallbackItem(tile("1 Point", null)));
     }
 
     @Test
