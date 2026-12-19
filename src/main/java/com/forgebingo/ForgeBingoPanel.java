@@ -1492,7 +1492,7 @@ class ForgeBingoPanel extends PluginPanel
         // the button stays on a finished task too (owner, 2026-11-14): proof can still be sent after it is complete
         {
             // a free space has nothing to prove: no button there
-            if (!secret && k.id != null && !TileInfo.isFree(t))
+            if (!secret && k.id != null && !TileInfo.isFree(t) && !t.completed && !k.completed)
             {
                 // RuneLite sends its own proof: a game screenshot straight to this task, waiting for review
                 JButton shot = button("Send screenshot", "Takes a screenshot of the game now and sends it as proof for this task");

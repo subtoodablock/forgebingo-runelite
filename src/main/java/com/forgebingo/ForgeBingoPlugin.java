@@ -2577,6 +2577,24 @@ public class ForgeBingoPlugin extends Plugin
         notice("Pick the tile you are working on in the ForgeBingo panel first. The screenshot key sends proof for that tile.", true);
     }
 
+    /** True when the board on screen shows this task, or its whole tile, as finished. */
+    private boolean alreadyDone(String taskId)
+    {
+        ApiModels.BoardResponse b = currentBoard();
+        if (taskId == null || b == null || b.tiles == null) return false;
+        for (ApiModels.Tile t : b.tiles)
+        {
+            if (t == null) continue;
+            if (taskId.equals(t.proofTaskId)) return t.completed;
+            if (t.tasks == null) continue;
+            for (ApiModels.Task k : t.tasks)
+            {
+                if (k != null && taskId.equals(k.id)) return t.completed || k.completed;
+            }
+        }
+        return false;
+    }
+
     /** Event ids whose screenshot is being taken right now (requested, not yet stored or given up). */
     private final java.util.Set<String> shotsInProgress = ConcurrentHashMap.newKeySet();
 
@@ -2690,6 +2708,13 @@ public class ForgeBingoPlugin extends Plugin
      */
     void sendScreenshotProof(String teamBoardId, String taskId, String what, String tileName)
     {
+        // a tile or task that is already done takes no more proof (owner, 2026-12-18: a finished tile got a second,
+        // pending proof from a stray Send screenshot press)
+        if (alreadyDone(taskId))
+        {
+            notice((what == null ? "That tile" : what) + " is already done. No screenshot sent.", true);
+            return;
+        }
         // 5-second cooldown between proof screenshots (owner, 2026-11-12)
         long since = System.currentTimeMillis() - lastProofShotAt;
         if (since < SCREENSHOT_COOLDOWN_MS)
