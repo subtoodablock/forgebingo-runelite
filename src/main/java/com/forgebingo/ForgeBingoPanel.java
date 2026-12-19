@@ -847,7 +847,10 @@ class ForgeBingoPanel extends PluginPanel
 
         int size = board.size();
         // squares shrink to fit the sidebar on big boards (a 10x10 board would otherwise cut its icons off)
-        cell = Math.max(14, Math.min(ICON + 6, (INNER - 2 * (size - 1)) / Math.max(1, size)));
+        // big boards use the whole card width and keep a clear gap between squares (owner, 2026-12-18: a 100-tile
+        // board looked jammed together)
+        int gap = size > 6 ? 3 : 2;
+        cell = Math.max(14, Math.min(ICON + 6, ((size > 6 ? INNER + 14 : INNER) - gap * (size - 1)) / Math.max(1, size)));
         int done = 0;
         for (ApiModels.Tile t : board.tiles) if (t.completed) done++;
         int total = board.tiles.size();
@@ -874,7 +877,7 @@ class ForgeBingoPanel extends PluginPanel
 
         tileLabels.clear();
         grid.removeAll();
-        grid.setLayout(new GridLayout(size, size, size > 6 ? 1 : 2, size > 6 ? 1 : 2));
+        grid.setLayout(new GridLayout(size, size, gap, gap));
         ApiModels.Tile[][] cells = new ApiModels.Tile[size][size];
         for (ApiModels.Tile t : board.tiles)
         {
