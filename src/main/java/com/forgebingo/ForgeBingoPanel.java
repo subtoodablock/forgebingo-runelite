@@ -1788,10 +1788,16 @@ class ForgeBingoPanel extends PluginPanel
      * The tile's picture: its item, else its uploaded icon (fetched once, shared with the overlay), else an item
      * picked from its emoji / title / tasks (TileIcons), else its initials. Secret tiles keep their "?".
      */
+    /** Casket (item 405): what a finished secret tile shows when the server sent no picture for it. */
+    private static final int DONE_SECRET_ITEM = 405;
+
     private void loadIcon(JLabel label, ApiModels.Tile tile, ItemManager itemManager)
     {
-        if (TileInfo.isSecret(tile)) return;
-        Integer item = tile.iconItemId;
+        // an unfinished secret tile keeps its "?"; a finished one gets the picture the server sends for it (a casket),
+        // like the in-game board. It never falls back to a picture guessed from the tile, which could give it away.
+        boolean secret = TileInfo.isSecret(tile);
+        if (secret && !tile.completed) return;
+        Integer item = secret ? Integer.valueOf(tile.iconItemId != null ? tile.iconItemId : DONE_SECRET_ITEM) : tile.iconItemId;
         if (item == null && tile.hasIcon && tile.iconUrl != null && tile.iconEmoji == null)
         {
             BufferedImage up = plugin.tileImage(tile.iconUrl);
