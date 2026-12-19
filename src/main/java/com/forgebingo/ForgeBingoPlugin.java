@@ -103,7 +103,7 @@ import okhttp3.OkHttpClient;
 @Slf4j
 public class ForgeBingoPlugin extends Plugin
 {
-    static final String VERSION = "2.1.14";
+    static final String VERSION = "2.1.15";
     /**
      * How often the board list is checked (2.1.12, speed plan step 7: was 8 s; owner chose 30 s on 2026-12-04, then
      * 60 s on 2026-12-12 in 2.1.14). Most of what the server handled was this check; a drop the plugin itself reports
