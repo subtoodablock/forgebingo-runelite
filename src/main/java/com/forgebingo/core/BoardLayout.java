@@ -14,6 +14,9 @@ public final class BoardLayout
 {
     public static final double MAX_FRACTION = 0.8;
     public static final int MIN_CELL = 28;
+    /** boards this size and up (a 100-tile board is 10) may use more of the screen and get wider gaps (owner, 2026-12-18) */
+    public static final int BIG_BOARD = 8;
+    public static final double BIG_FRACTION = 0.92;
     /** gap, padding, header height and close button side at scale 1 (the 765x503 fixed client) */
     public static final int GAP = 4;
     public static final int PAD = 12;
@@ -86,9 +89,11 @@ public final class BoardLayout
         int header = (int) Math.round(HEADER * scale);
         int close = (int) Math.round(CLOSE * scale);
         // the panel is taller than wide (header), so the height decides the grid side
-        int gridAvail = avail - header - 2 * pad;
+        boolean big = n >= BIG_BOARD;
+        int gridAvail = (big ? (int) (Math.min(vw, vh) * BIG_FRACTION) : avail) - header - 2 * pad;
         // gaps grow with the board, but never eat into the cells of a board with many tiles
-        int gap = Math.max(GAP, Math.min((int) Math.round(GAP * scale), gridAvail / (n * 14)));
+        int gap = big ? Math.max(GAP + 2, gridAvail / (n * 8))
+            : Math.max(GAP, Math.min((int) Math.round(GAP * scale), gridAvail / (n * 14)));
         int cell = (gridAvail - gap * (n - 1)) / n;
         if (cell < MIN_CELL)
         {

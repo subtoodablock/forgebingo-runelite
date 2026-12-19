@@ -23,7 +23,7 @@ public class BoardLayoutTest
         assertInside(view, l.board());
         assertInside(l.board(), l.grid());
         assertInside(view, l.card());
-        assertTrue(l.board().height <= 503 * BoardLayout.MAX_FRACTION + 1);
+        assertTrue(l.board().height <= 503 * BoardLayout.BIG_FRACTION + 1);
     }
 
     @Test
@@ -33,7 +33,7 @@ public class BoardLayoutTest
         {
             BoardLayout l = BoardLayout.compute(1920, 1080, n);
             Rectangle b = l.board();
-            assertTrue(b.height <= 1080 * BoardLayout.MAX_FRACTION + 1);
+            assertTrue(b.height <= 1080 * (n >= BoardLayout.BIG_BOARD ? BoardLayout.BIG_FRACTION : BoardLayout.MAX_FRACTION) + 1);
             assertTrue(Math.abs((b.x + b.width / 2) - 960) <= 1);
             assertTrue(Math.abs((b.y + b.height / 2) - 540) <= 1);
             assertEquals(l.grid().width, l.grid().height);
@@ -44,7 +44,7 @@ public class BoardLayoutTest
             assertEquals(g.y + g.height, last.y + last.height);
             // gaps grow with the board but stay small next to the cells
             assertTrue(l.gap >= BoardLayout.GAP);
-            assertTrue(l.gap * 8 <= l.cell);
+            assertTrue(l.gap * (n >= BoardLayout.BIG_BOARD ? 6 : 8) <= l.cell);
         }
     }
 
